@@ -177,6 +177,9 @@ static uint32_t lastGestureMs = 0;
 static uint32_t lastTouchPollMs = 0;
 static uint32_t touchMutedUntilMs = 0;
 static uint32_t lastTapMs = 0;
+static uint32_t lastScreenBtnMs = 0;
+static bool lastScreenBtnPressed = false;
+static bool screenOn = true;
 static int containersScroll = 0;
 static int torrentsScroll = 0;
 
@@ -189,7 +192,8 @@ static int torrentsScroll = 0;
 #define TOUCH_PAGE_COOLDOWN_MS 700
 #define TOUCH_SCROLL_COOLDOWN_MS 200
 #define TOUCH_FAIL_MUTE_MS 1000
-#define TOUCH_TAP_COOLDOWN_MS 320
+#define TOUCH_TAP_COOLDOWN_MS 220
+#define SCREEN_BTN_DEBOUNCE_MS 280
 
 #if BOARD_HAS_TOUCH
 void touchInit() {
@@ -488,11 +492,14 @@ void drawPageDots() {
         lcd.fillCircle(startX + i * gap, y, r, col);
     }
 
-    // Touch navigation buttons (tap left/right to change page).
-    lcd.drawRoundRect(8, 252, 24, 20, 4, C_LINE);
-    lcd.fillTriangle(23, 256, 15, 262, 23, 268, C_DIM);
-    lcd.drawRoundRect(208, 252, 24, 20, 4, C_LINE);
-    lcd.fillTriangle(217, 256, 225, 262, 217, 268, C_DIM);
+    // Touch navigation buttons (slightly smaller).
+    lcd.drawRoundRect(14, 253, 74, 18, 6, C_LINE);
+    lcd.fillTriangle(30, 262, 40, 257, 40, 267, C_DIM);
+    lcd.drawFastHLine(48, 262, 28, C_DIM);
+
+    lcd.drawRoundRect(152, 253, 74, 18, 6, C_LINE);
+    lcd.fillTriangle(210, 262, 200, 257, 200, 267, C_DIM);
+    lcd.drawFastHLine(164, 262, 28, C_DIM);
 }
 
 void drawNoData(const char* title, const char* err) {
@@ -1418,6 +1425,7 @@ void setup() {
 
     pinMode(PIN_LCD_BL, OUTPUT);
     digitalWrite(PIN_LCD_BL, HIGH);
+    pinMode(PIN_BTN_SCREEN, INPUT_PULLUP);
 
 #if BOARD_HAS_TOUCH
     touchInit();
@@ -1484,6 +1492,16 @@ void loop() {
     uint32_t now = millis();
     bool redraw = false;
 
+    // Physical BOOT button toggles screen backlight ON/OFF.
+    bool btnPressed = (digitalRead(PIN_BTN_SCREEN) == LOW);
+    if (btnPressed && !lastScreenBtnPressed && (now - lastScreenBtnMs >= SCREEN_BTN_DEBOUNCE_MS)) {
+        screenOn = !screenOn;
+        digitalWrite(PIN_LCD_BL, screenOn ? HIGH : LOW);
+        lastScreenBtnMs = now;
+        if (screenOn) redraw = true;
+    }
+    lastScreenBtnPressed = btnPressed;
+
     if (WiFi.status() != WL_CONNECTED) {
         WiFi.reconnect();
         delay(200);
@@ -1526,54 +1544,56 @@ void loop() {
     }
 
 #if BOARD_HAS_TOUCH
-    int16_t tx = -1, ty = -1;
-    bool tapped = touchReadPoint(tx, ty);
-    uint8_t gest = touchRead();
-    if (gest == GEST_UP || gest == GEST_DOWN) {
-        if (now - lastGestureMs < TOUCH_SCROLL_COOLDOWN_MS) gest = GEST_NONE;
-    }
-    if (tapped && (now - lastTapMs >= TOUCH_TAP_COOLDOWN_MS)) {
-        // Bottom navigation buttons.
-        if (ty >= 250 && ty <= 279) {
-            if (tx >= 0 && tx <= 42) {
-                currentPage = (currentPage - 1 + PAGE_COUNT) % PAGE_COUNT;
-                containersScroll = 0;
-                torrentsScroll = 0;
-                lastPageMs = now;
-                lastTapMs = now;
+    if (screenOn) {
+        int16_t tx = -1, ty = -1;
+        bool tapped = touchReadPoint(tx, ty);
+        uint8_t gest = touchRead();
+        if (gest == GEST_UP || gest == GEST_DOWN) {
+            if (now - lastGestureMs < TOUCH_SCROLL_COOLDOWN_MS) gest = GEST_NONE;
+        }
+        if (tapped && (now - lastTapMs >= TOUCH_TAP_COOLDOWN_MS)) {
+            // Wide bottom navigation zones.
+            if (ty >= 246 && ty <= 279) {
+                if (tx >= 0 && tx <= 112) {
+                    currentPage = (currentPage - 1 + PAGE_COUNT) % PAGE_COUNT;
+                    containersScroll = 0;
+                    torrentsScroll = 0;
+                    lastPageMs = now;
+                    lastTapMs = now;
+                    redraw = true;
+                } else if (tx >= 128 && tx <= 239) {
+                    currentPage = (currentPage + 1) % PAGE_COUNT;
+                    containersScroll = 0;
+                    torrentsScroll = 0;
+                    lastPageMs = now;
+                    lastTapMs = now;
+                    redraw = true;
+                }
+            }
+        } else if (gest == GEST_LEFT) {
+            // Lateral swipe disabled on purpose (too sensitive on this panel).
+        } else if (gest == GEST_RIGHT) {
+            // Lateral swipe disabled on purpose (too sensitive on this panel).
+        } else if (gest == GEST_DOWN) {
+            if (currentPage == PAGE_CONTAINERS) {
+                containersScroll++;
+                lastGestureMs = now;
                 redraw = true;
-            } else if (tx >= 198 && tx <= 239) {
-                currentPage = (currentPage + 1) % PAGE_COUNT;
-                containersScroll = 0;
-                torrentsScroll = 0;
-                lastPageMs = now;
-                lastTapMs = now;
+            } else if (currentPage == PAGE_TORRENTS) {
+                torrentsScroll++;
+                lastGestureMs = now;
                 redraw = true;
             }
-        }
-    } else if (gest == GEST_LEFT) {
-        // Lateral swipe disabled on purpose (too sensitive on this panel).
-    } else if (gest == GEST_RIGHT) {
-        // Lateral swipe disabled on purpose (too sensitive on this panel).
-    } else if (gest == GEST_DOWN) {
-        if (currentPage == PAGE_CONTAINERS) {
-            containersScroll++;
-            lastGestureMs = now;
-            redraw = true;
-        } else if (currentPage == PAGE_TORRENTS) {
-            torrentsScroll++;
-            lastGestureMs = now;
-            redraw = true;
-        }
-    } else if (gest == GEST_UP) {
-        if (currentPage == PAGE_CONTAINERS) {
-            containersScroll--;
-            lastGestureMs = now;
-            redraw = true;
-        } else if (currentPage == PAGE_TORRENTS) {
-            torrentsScroll--;
-            lastGestureMs = now;
-            redraw = true;
+        } else if (gest == GEST_UP) {
+            if (currentPage == PAGE_CONTAINERS) {
+                containersScroll--;
+                lastGestureMs = now;
+                redraw = true;
+            } else if (currentPage == PAGE_TORRENTS) {
+                torrentsScroll--;
+                lastGestureMs = now;
+                redraw = true;
+            }
         }
     }
 #else
@@ -1584,7 +1604,7 @@ void loop() {
     }
 #endif
 
-    if (redraw) renderPage();
+    if (redraw && screenOn) renderPage();
 
     delay(20);
 }

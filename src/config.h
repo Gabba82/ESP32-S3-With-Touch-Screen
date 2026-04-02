@@ -21,16 +21,19 @@
 #define PIN_TOUCH_RST 13
 #define CST816T_ADDR  0x15
 
+// Physical button for screen ON/OFF toggle (BOOT button on most ESP32-S3 boards).
+#define PIN_BTN_SCREEN 0
+
 // ===== WiFi =====
-#define WIFI_SSID   "YOUR_WIFI_SSID"
-#define WIFI_PASS   "YOUR_WIFI_PASSWORD"
+#define WIFI_SSID   "TechHouse"
+#define WIFI_PASS   "laiaainagabba1982"
 
 // ===== API =====
 // No trailing slash. Use http:// or https://
-#define API_BASE    "http://your-homedash-host:port"
+#define API_BASE    "http://dash.gabba82.duckdns.org"
 
-// Example: Base64("user:pass") => "dXNlcjpwYXNz"
-#define API_AUTH    "Basic REPLACE_BASE64_CREDENTIALS"
+// Base64("asier:asier") = "YXNpZXI6YXNpZXI="
+#define API_AUTH    "Basic YXNpZXI6YXNpZXI="
 
 // ===== Machine selectors for System A / System B =====
 // Match is attempted against id, name, hostname.
